@@ -58,13 +58,13 @@ class Settings:
         # Ensure taxonomies is always a dict
         if self.taxonomies is None:
             object.__setattr__(self, "taxonomies", {})
-        merged = default_provider_urls()
+        merged = default_provider_urls(self.providers or {})
         if self.providers:
             for name, url in self.providers.items():
                 if name in merged and isinstance(url, str):
                     merged[name] = url.strip()
         object.__setattr__(self, "providers", merged)
-        limits = default_provider_concurrency()
+        limits = default_provider_concurrency(merged)
         if self.provider_concurrency:
             for name, value in self.provider_concurrency.items():
                 if name in limits:

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import base64
+import io
+import json
 
-from archiver import openai_client
+from archiver import discovery, openai_client
+from archiver.llm_router import generate
 from archiver.openai_client import MAX_TOKENS, OpenAICompatBackend, mime_from_b64
 from archiver.providers import provider_by_name
 
@@ -60,6 +63,43 @@ def test_text_only_prompt_stays_a_plain_string(monkeypatch):
     backend.generate(prompt="hi", model="m")
 
     assert captured["payload"]["messages"][0]["content"] == "hi"
+
+
+def test_named_provider_uses_its_file_key_for_discovery_and_generation(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    config_dir = tmp_path / "amenity-stuff"
+    config_dir.mkdir()
+    key_path = tmp_path / "provider-key"
+    key_path.write_text("test-key\n", encoding="utf-8")
+    endpoint = "http://keyed.invalid:8000"
+    (config_dir / "provider_credentials.json").write_text(
+        json.dumps({endpoint: str(key_path)}), encoding="utf-8",
+    )
+    urls = {"openai-keyed": endpoint, "vllm-other": "http://other.invalid:8000"}
+
+    def respond(request, *, timeout):
+        authorization = request.get_header("Authorization")
+        if request.full_url.startswith(endpoint + "/"):
+            assert authorization == "Bearer test-key"
+            assert "Authorization" not in request.headers
+        else:
+            assert authorization is None
+        if request.get_method() == "POST":
+            assert json.loads(request.data)["model"] == "shared-model"
+            return io.BytesIO(json.dumps(_ok("generated")).encode())
+        return io.BytesIO(b'{"data":[{"id":"shared-model"}]}')
+
+    monkeypatch.setattr(discovery, "urlopen", respond)
+    monkeypatch.setattr(openai_client, "urlopen", respond)
+
+    result = discovery.discover_providers(urls)
+    assert {model.id for model in result.models} == {
+        "openai-keyed:shared-model", "vllm-other:shared-model",
+    }
+    for model in result.models:
+        generated = generate(model=model.id, prompt="hi", provider_urls=urls)
+        assert generated.response == "generated"
+        assert generated.model == model.id
 
 
 def test_each_provider_switches_reasoning_off_with_its_own_lever(monkeypatch):

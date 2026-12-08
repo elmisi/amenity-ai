@@ -8,7 +8,6 @@ from typing import Optional
 
 from .concurrency import clamp_limit
 from .providers import (
-    PROVIDER_NAMES,
     default_provider_concurrency,
     default_provider_urls,
     split_model_id,
@@ -34,13 +33,13 @@ class AppConfig:
         # Ensure taxonomies is always a dict
         if self.taxonomies is None:
             object.__setattr__(self, "taxonomies", {})
-        merged = default_provider_urls()
+        merged = default_provider_urls(self.providers or {})
         if self.providers:
             for name, url in self.providers.items():
                 if name in merged and isinstance(url, str):
                     merged[name] = url.strip()
         object.__setattr__(self, "providers", merged)
-        limits = default_provider_concurrency()
+        limits = default_provider_concurrency(merged)
         if self.provider_concurrency:
             for name, value in self.provider_concurrency.items():
                 if name in limits:
@@ -150,8 +149,9 @@ def load_config() -> AppConfig:
     providers = default_provider_urls()
     providers_raw = data.get("providers")
     if isinstance(providers_raw, dict):
+        providers = default_provider_urls(providers_raw)
         for name, url in providers_raw.items():
-            if name in PROVIDER_NAMES and isinstance(url, str) and url.strip():
+            if name in providers and isinstance(url, str) and url.strip():
                 providers[name] = url.strip()
     else:
         legacy_ollama = data.get("ollama_base_url")
@@ -162,11 +162,11 @@ def load_config() -> AppConfig:
             providers["ds4"] = legacy_ds4.strip()
     kwargs["providers"] = providers
     # Absent in configs written before 0.13.0, which simply get the defaults.
-    concurrency = default_provider_concurrency()
+    concurrency = default_provider_concurrency(providers)
     concurrency_raw = data.get("provider_concurrency")
     if isinstance(concurrency_raw, dict):
         for name, value in concurrency_raw.items():
-            if name in PROVIDER_NAMES:
+            if name in concurrency:
                 concurrency[name] = clamp_limit(value, default=concurrency[name])
     kwargs["provider_concurrency"] = concurrency
     return AppConfig(**kwargs)  # type: ignore[arg-type]

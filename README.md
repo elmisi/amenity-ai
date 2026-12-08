@@ -73,7 +73,7 @@ You can change:
 - output language (`auto`, `it`, `en`)
 - taxonomy (allowed categories)
 - models (facts / classify / vision), archive folder, filename separator, OCR mode
-- one endpoint per provider: `ollama` (default `http://localhost:11434`), `vllm`, `ds4`.
+- endpoints for `ollama` (default `http://localhost:11434`), `vllm`, `ds4` and additional OpenAI-compatible servers.
   Any of them may point at another machine; leave one empty to disable it
 
 You only configure the endpoints — amenity-ai discovers the available models by itself.
@@ -137,8 +137,8 @@ RTF is supported without dependencies via a naive fallback, but you get better r
 
 ## LLM Providers
 
-Three providers are supported. You configure one URL each and nothing more — on startup
-the app queries them in parallel and discovers which models are available:
+Three provider slots are available by default. On startup the app queries the
+configured endpoints in parallel and discovers which models are available:
 
 | provider | endpoint queried | parallel | notes |
 |---|---|---|---|
@@ -148,6 +148,17 @@ the app queries them in parallel and discovers which models are available:
 
 All three may run on another machine on your local network. Leave a URL empty to disable
 that provider. Nothing is sent outside the machines you point the app at.
+
+To use multiple vLLM servers, add a name such as `vllm-workstation` under `providers`
+in `config.json`. Use `openai-workstation` for another OpenAI-compatible server.
+Use lowercase letters, digits and hyphens in the name, and enter the base URL
+without `/v1`. The new endpoint appears in Settings after restarting the app.
+Its models use the same name as a prefix, for example `vllm-workstation:model-id`.
+
+For an authenticated OpenAI-compatible endpoint, add a JSON object in
+`provider_credentials.json` next to `config.json`. Map the exact base URL
+without a trailing slash to the path of a file containing its bearer key, for
+example `{"http://workstation.local:8080": "~/.secrets/llm-api-key.txt"}`.
 
 **Parallel** is how many requests a scan sends that provider at once, editable beside each
 endpoint in Settings. The default of 4 for vLLM is measured, not guessed: on a 27B model

@@ -16,6 +16,7 @@ from typing import Any, Callable, Optional
 from urllib.request import Request, urlopen
 
 from .capabilities import interpret_probe
+from .provider_http import provider_request
 
 _PNG_1X1 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA"
@@ -108,13 +109,13 @@ def probe_vision(
             }
         ],
     }
-    request = Request(
-        base_url.rstrip("/") + "/v1/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
     try:
+        request = provider_request(
+            base_url.rstrip("/") + "/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         with send(request, timeout=timeout_s) as resp:
             status = getattr(resp, "status", 200) or 200
             body = resp.read().decode("utf-8", errors="replace")

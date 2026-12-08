@@ -13,9 +13,10 @@ from __future__ import annotations
 import base64
 import json
 from typing import Any, Optional
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
 from .llm_backend import BaseLLMBackend, LLMResponse
+from .provider_http import provider_request
 from .providers import ProviderSpec
 
 MAX_TOKENS = 8000
@@ -23,7 +24,7 @@ MAX_TOKENS = 8000
 
 def _post_json(url: str, payload: dict[str, Any], *, timeout_s: float) -> dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
-    req = Request(
+    req = provider_request(
         url,
         data=data,
         headers={"Content-Type": "application/json"},

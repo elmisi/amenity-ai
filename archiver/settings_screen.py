@@ -12,7 +12,7 @@ from textual.widgets import Footer, Header, Input, OptionList, Static, TextArea
 from .archive_picker_screen import ArchivePickerResult, ArchivePickerScreen
 from .concurrency import clamp_limit
 from .model_selection import ROLE_CLASSIFY, ROLE_FACTS, ROLE_VISION, rank_models
-from .providers import PROVIDER_NAMES, PROVIDERS
+from .providers import configured_provider_specs
 from .taxonomy import (
     get_default_taxonomy_for_language,
     get_effective_language,
@@ -82,12 +82,15 @@ class SettingsScreen(ModalScreen[SettingsResult]):
     ) -> None:
         super().__init__()
         self._provider_info = provider_info.strip()
-        self._providers = {name: (providers or {}).get(name, "") for name in PROVIDER_NAMES}
+        self._provider_specs = configured_provider_specs(providers or {})
+        self._providers = {
+            spec.name: (providers or {}).get(spec.name, "") for spec in self._provider_specs
+        }
         self._concurrency = {
             spec.name: clamp_limit(
                 (provider_concurrency or {}).get(spec.name), default=spec.max_concurrency
             )
-            for spec in PROVIDERS
+            for spec in self._provider_specs
         }
         self._output_language = output_language if output_language in {"auto", "it", "en"} else "auto"
         self._taxonomies: dict[str, tuple[str, ...]] = dict(taxonomies) if taxonomies else {}
@@ -137,10 +140,13 @@ class SettingsScreen(ModalScreen[SettingsResult]):
         yield Static(self._provider_info or "Provider: (unknown)", id="provider", markup=False)
         # One line per provider: name, URL, parallel slots. The default URL
         # lives in the placeholder, so no label line is needed above.
-        for spec in PROVIDERS:
+        name_width = max(8, max(len(spec.name) for spec in self._provider_specs) + 2)
+        for spec in self._provider_specs:
             placeholder = spec.default_url or "empty = disabled"
             with Horizontal(classes="provider_row"):
-                yield Static(spec.name, classes="provider_name")
+                label = Static(spec.name, classes="provider_name")
+                label.styles.width = name_width
+                yield label
                 yield Input(value=self._providers.get(spec.name, ""),
                             placeholder=placeholder,
                             classes="provider_url", id=f"{spec.name}_url")
@@ -172,7 +178,7 @@ class SettingsScreen(ModalScreen[SettingsResult]):
 
     def _current_provider_urls(self) -> dict[str, str]:
         out: dict[str, str] = {}
-        for spec in PROVIDERS:
+        for spec in self._provider_specs:
             try:
                 value = self.query_one(f"#{spec.name}_url", Input).value.strip()
             except Exception:
@@ -182,7 +188,7 @@ class SettingsScreen(ModalScreen[SettingsResult]):
 
     def _current_provider_concurrency(self) -> dict[str, int]:
         out: dict[str, int] = {}
-        for spec in PROVIDERS:
+        for spec in self._provider_specs:
             try:
                 raw = self.query_one(f"#{spec.name}_par", Input).value.strip()
             except Exception:

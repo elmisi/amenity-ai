@@ -1,6 +1,6 @@
 """Discovery of the models available on the configured providers.
 
-One request per provider, the three of them in parallel: the worst case
+One request per provider, in parallel: the worst case
 stays a single timeout rather than their sum. Ollama >= 0.31 already
 declares capabilities and parameter_size in /api/tags, so no per-model
 request and no cache of declared capabilities are needed.
@@ -20,7 +20,8 @@ from .capabilities import (
     guess_capabilities,
     parse_parameter_size,
 )
-from .providers import KIND_OLLAMA, PROVIDERS, join_model_id, split_model_id
+from .provider_http import provider_request
+from .providers import KIND_OLLAMA, configured_provider_specs, join_model_id, split_model_id
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,7 @@ class DiscoveryResult:
 
 
 def _get_json(url: str, *, timeout_s: float) -> Any:
-    with urlopen(url, timeout=timeout_s) as resp:
+    with urlopen(provider_request(url), timeout=timeout_s) as resp:
         raw = resp.read().decode("utf-8", errors="replace")
     return json.loads(raw)
 
@@ -216,6 +217,7 @@ def discover_providers(
             )
         return status
 
-    with ThreadPoolExecutor(max_workers=len(PROVIDERS)) as pool:
-        statuses = tuple(pool.map(work, PROVIDERS))
+    specs = configured_provider_specs(provider_urls)
+    with ThreadPoolExecutor(max_workers=len(specs)) as pool:
+        statuses = tuple(pool.map(work, specs))
     return DiscoveryResult(providers=statuses)

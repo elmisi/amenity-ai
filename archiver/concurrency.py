@@ -41,7 +41,7 @@ class ConcurrencyLimiter:
 
     @classmethod
     def from_limits(cls, limits: Mapping[str, int] | None = None) -> "ConcurrencyLimiter":
-        merged = default_provider_concurrency()
+        merged = default_provider_concurrency(limits or {})
         for name, value in (limits or {}).items():
             if name in merged:
                 merged[name] = clamp_limit(value, default=merged[name])

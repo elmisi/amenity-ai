@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from archiver.config import AppConfig, load_config, save_config
+from archiver.concurrency import ConcurrencyLimiter
 from archiver.settings import Settings
 
 
@@ -42,3 +43,30 @@ def test_the_limits_survive_a_save_load_round_trip(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     save_config(AppConfig(provider_concurrency={"vllm": 3}))
     assert load_config().provider_concurrency["vllm"] == 3
+
+
+def test_named_endpoints_keep_their_pins_and_independent_limits(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    save_config(AppConfig(
+        providers={
+            "vllm": "http://first.invalid",
+            "vllm-second": "http://second.invalid",
+            "openai-third": "http://third.invalid",
+        },
+        provider_concurrency={"vllm-second": 0},
+        facts_model="openai-third:qwen:35b",
+    ))
+
+    config = load_config()
+    settings = Settings(
+        source_root=tmp_path, archive_root=tmp_path / "archive",
+        providers=config.providers, provider_concurrency=config.provider_concurrency,
+    )
+    limiter = ConcurrencyLimiter.from_limits(settings.provider_concurrency)
+
+    assert config.facts_model == "openai-third:qwen:35b"
+    assert settings.providers["vllm-second"] == "http://second.invalid"
+    assert settings.enabled_provider_urls()["vllm-second"] == ""
+    assert limiter.limit("vllm-second") == 0
+    assert limiter.limit("vllm") == 4
+    assert limiter.limit("openai-third") == 1
