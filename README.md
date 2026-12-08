@@ -118,6 +118,12 @@ The "Vision fallback" setting allows configuring a secondary vision model when t
 ### OCR for scanned PDFs and images (recommended)
 If a PDF has no extractable text (i.e. it's effectively an image), or if you scan documents as images, amenity-ai can use Tesseract OCR.
 
+Select `adaptive` under **OCR mode** in Settings (F2) to try a single OCR pass
+first and fall back to the fast OCR variants when word confidence is low. For mixed
+PDFs, this mode reads embedded text and also checks pages covered by an image
+that contain little embedded text. It checks up to 50 pages and runs OCR on
+up to three of them.
+
 - Ubuntu / Linux Mint:
   - `sudo apt-get install tesseract-ocr tesseract-ocr-ita`
 

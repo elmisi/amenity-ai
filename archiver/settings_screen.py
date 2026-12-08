@@ -13,6 +13,7 @@ from .archive_picker_screen import ArchivePickerResult, ArchivePickerScreen
 from .concurrency import clamp_limit
 from .model_selection import ROLE_CLASSIFY, ROLE_FACTS, ROLE_VISION, rank_models
 from .providers import configured_provider_specs
+from .settings import OCR_MODES
 from .taxonomy import (
     get_default_taxonomy_for_language,
     get_effective_language,
@@ -100,7 +101,7 @@ class SettingsScreen(ModalScreen[SettingsResult]):
         self._archive_root = archive_root
         self._available_models = available_models
         self._filename_separator = filename_separator if filename_separator in {"space", "underscore", "dash"} else "space"
-        self._ocr_mode = ocr_mode if ocr_mode in {"fast", "balanced", "high"} else "balanced"
+        self._ocr_mode = ocr_mode if ocr_mode in OCR_MODES else "balanced"
         self._undated_folder_name = undated_folder_name.strip() if (undated_folder_name or "").strip() else "undated"
 
         self._facts_options = ("auto",) + rank_models(available_models, ROLE_FACTS)
@@ -108,7 +109,7 @@ class SettingsScreen(ModalScreen[SettingsResult]):
         self._vision_options = ("auto",) + rank_models(available_models, ROLE_VISION)
         self._lang_options = ("auto", "it", "en")
         self._sep_options = ("space", "underscore", "dash")
-        self._ocr_options = ("fast", "balanced", "high")
+        self._ocr_options = OCR_MODES
 
     def _get_effective_lang(self) -> str:
         """Get the effective language for taxonomy display."""

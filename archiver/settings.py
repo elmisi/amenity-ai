@@ -7,6 +7,8 @@ from typing import Optional
 from .concurrency import clamp_limit
 from .providers import default_provider_concurrency, default_provider_urls
 
+OCR_MODES = ("fast", "balanced", "high", "adaptive")
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -48,7 +50,7 @@ class Settings:
     classify_model: str = "auto"
     vision_model: str = "auto"
     filename_separator: str = "space"  # space | underscore | dash
-    ocr_mode: str = "balanced"  # fast | balanced | high
+    ocr_mode: str = "balanced"
     undated_folder_name: str = "undated"
     providers: dict[str, str] = None  # type: ignore[assignment]
     provider_concurrency: dict[str, int] = None  # type: ignore[assignment]

@@ -12,6 +12,7 @@ from .providers import (
     default_provider_urls,
     split_model_id,
 )
+from .settings import OCR_MODES
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,7 @@ class AppConfig:
     classify_model: str = "auto"
     vision_model: str = "auto"
     filename_separator: str = "space"  # space | underscore | dash
-    ocr_mode: str = "balanced"  # fast | balanced | high
+    ocr_mode: str = "balanced"
     undated_folder_name: str = "undated"
     providers: dict[str, str] = None  # type: ignore[assignment]
     provider_concurrency: dict[str, int] = None  # type: ignore[assignment]
@@ -139,7 +140,7 @@ def load_config() -> AppConfig:
             kwargs["filename_separator"] = sep
     if isinstance(ocr_mode, str) and ocr_mode.strip():
         mode = ocr_mode.strip().lower()
-        if mode in {"fast", "balanced", "high"}:
+        if mode in OCR_MODES:
             kwargs["ocr_mode"] = mode
     if isinstance(undated_folder_name, str):
         val = undated_folder_name.strip()

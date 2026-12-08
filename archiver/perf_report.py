@@ -81,7 +81,7 @@ def print_performance_report(*, source_root: Path) -> None:
             image += 1
 
         method = e.get("extract_method")
-        if method == "ocr":
+        if method in {"ocr", "text+ocr"}:
             ocr += 1
         elif method == "text":
             text += 1

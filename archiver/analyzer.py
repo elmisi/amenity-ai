@@ -45,7 +45,7 @@ class AnalysisConfig:
     output_language: str = "auto"  # auto | it | en
     taxonomy: Taxonomy = _DEFAULT_TAXONOMY
     filename_separator: str = "space"  # space | underscore | dash
-    ocr_mode: str = "balanced"  # fast | balanced | high
+    ocr_mode: str = "balanced"
     # Absent when a single item is analysed on its own: with nothing else in
     # flight there is nothing to regulate.
     limiter: Optional["ConcurrencyLimiter"] = None
@@ -185,6 +185,7 @@ def _extract_json(text: str) -> Optional[dict]:
 
 
 _MAX_LLM_RAW_OUTPUT_CHARS = 12000
+_FACTS_EXCERPT_CHARS = 10000
 _JSON_RESPONSE_FORMAT = "json"
 # num_predict is a ceiling, not a target: models that finish earlier cost nothing
 # extra. These are sized so a mid-size model (7-8B) can emit a complete JSON object;
@@ -240,7 +241,7 @@ def _repair_json_dict_via_llm(
 # - _coerce_date_candidates -> utils_parsing.coerce_date_candidates
 
 
-def _content_excerpt_for_llm(text: str, *, max_chars: int = 10000) -> str:
+def _content_excerpt_for_llm(text: str, *, max_chars: int = _FACTS_EXCERPT_CHARS) -> str:
     """Keep within a predictable size while preserving high-signal regions.
 
     Strategy: if too long, keep head + tail (documents often contain totals/ids on the last part).
@@ -396,7 +397,11 @@ def extract_facts_item(item: ScanItem, *, config: AnalysisConfig) -> FactsResult
         return FactsResult(status="skipped", reason=reason)
 
     if item.kind in EXTRACTABLE_TEXT_KINDS:
-        text, reason, meta = extract_with_meta(kind=item.kind, path=path, ocr_mode=config.ocr_mode)
+        # Reserve OCR text inside the model's excerpt for mixed PDFs.
+        extract_chars = _FACTS_EXCERPT_CHARS if item.kind == "pdf" and config.ocr_mode == "adaptive" else 15000
+        text, reason, meta = extract_with_meta(
+            kind=item.kind, path=path, ocr_mode=config.ocr_mode, max_chars=extract_chars,
+        )
         if not text:
             if item.kind == "pdf":
                 fallback = "No extractable PDF text"
@@ -416,7 +421,7 @@ def extract_facts_item(item: ScanItem, *, config: AnalysisConfig) -> FactsResult
                 )
             return res
         year_hint_text = _extract_year_hint_from_text(text)
-        excerpt = _content_excerpt_for_llm(text, max_chars=10000)
+        excerpt = _content_excerpt_for_llm(text)
         candidates = _text_model_candidates(config)
         t0 = time.perf_counter()
         res: Optional[FactsResult] = None

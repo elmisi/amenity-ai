@@ -2,12 +2,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import tempfile
 import time
-from typing import Optional, Tuple
+from typing import Optional, Tuple, TYPE_CHECKING
+
+from .ocr import read_page
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
+    from pymupdf import Page
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,12 @@ def extract_pdf_text_with_meta(
     ocr_mode: str = "balanced",
 ) -> Tuple[Optional[str], Optional[str], Optional[PdfExtractMeta]]:
     t0 = time.perf_counter()
+    adaptive_result = _extract_adaptive_pdf(path, max_chars=max_chars) if ocr_mode == "adaptive" else None
+    if adaptive_result is not None:
+        text, meta = adaptive_result
+        if text:
+            return text, meta.method, meta
+
     joined = ""
     try:
         from pypdf import PdfReader
@@ -68,6 +79,8 @@ def extract_pdf_text_with_meta(
         elapsed = time.perf_counter() - t0
         return poppler_text, "pdftotext", PdfExtractMeta(method="pdftotext", extract_time_s=elapsed)
 
+    if adaptive_result is not None and adaptive_result[1].pages:
+        return None, "No extractable text after OCR", None
     ocr_text, ocr_meta = _extract_pdf_text_ocr(path, max_chars=max_chars, ocr_mode=ocr_mode)
     if not ocr_text:
         return None, "No extractable text (enable OCR with system tesseract)", None
@@ -81,6 +94,109 @@ def extract_pdf_text_with_meta(
         dpi=ocr_meta.dpi if ocr_meta else None,
     )
     return ocr_text, "ocr", meta
+
+
+def _raster_covers_page(page: Page) -> bool:
+    from pymupdf import Rect
+
+    # Image bboxes use unrotated page coordinates.
+    bounds = page.rect * page.derotation_matrix
+    covered = sum((Rect(item["bbox"]) & bounds).get_area() for item in page.get_image_info())
+    return bounds.get_area() > 0 and covered >= 0.4 * bounds.get_area()
+
+
+def _page_image(page: Page, dpi: int) -> Image:
+    from PIL import Image
+
+    pixmap = page.get_pixmap(dpi=dpi)
+    mode = "RGB" if not pixmap.alpha else "RGBA"
+    return Image.frombytes(mode, (pixmap.width, pixmap.height), pixmap.samples)
+
+
+def _join_pages(parts: list[tuple[str, bool]], max_chars: int) -> str:
+    ocr_chars = sum(len(text) + 2 for text, from_ocr in parts if from_ocr)
+    if not ocr_chars or all(from_ocr for _, from_ocr in parts):
+        return "\n\n".join(text for text, _ in parts)[:max_chars].rstrip()
+    # Leave room for recovered text even if earlier native pages fill the excerpt.
+    ocr_budget = min(ocr_chars, max_chars // 2)
+    remaining = {True: ocr_budget, False: max_chars - ocr_budget}
+    out = []
+    for text, from_ocr in parts:
+        available = remaining[from_ocr]
+        if available > 0:
+            chunk = text[:available].rstrip()
+            out.append(chunk)
+            remaining[from_ocr] -= len(chunk) + 2
+    return "\n\n".join(out)[:max_chars].rstrip()
+
+
+def _extract_adaptive_pdf(path: Path, *, max_chars: int) -> Optional[tuple[str, PdfExtractMeta]]:
+    try:
+        import pymupdf
+
+        doc = pymupdf.open(str(path))
+    except Exception:
+        return None
+
+    dpi, max_ocr_pages, psms, langs, heavy_preprocess = _ocr_profile("adaptive")
+    started = time.perf_counter()
+    ocr_available = bool(shutil.which("tesseract"))
+    ocr_pages = 0
+    native_chars = 0
+    parts: dict[int, tuple[str, bool]] = {}
+    raster_pages: list[int] = []
+
+    with doc:
+        for index in range(min(len(doc), 50)):
+            try:
+                page = doc.load_page(index)
+                text = page.get_text().strip()
+            except Exception:
+                continue
+            if text and native_chars < max_chars:
+                parts[index] = (text[:max_chars], False)
+                native_chars += len(text) + 2
+            can_scan = ocr_available and len(raster_pages) < max_ocr_pages
+            if can_scan and len(text.split()) < 15:
+                try:
+                    if _raster_covers_page(page):
+                        raster_pages.append(index)
+                except (RuntimeError, ValueError):
+                    pass
+            if native_chars >= max_chars and not can_scan:
+                break
+
+        ocr_started = time.perf_counter()
+        deadline = ocr_started + _ocr_budget_s("adaptive")
+        for offset, index in enumerate(raster_pages):
+            now = time.perf_counter()
+            if now >= deadline:
+                break
+            # Share the remaining time so one difficult page cannot starve the rest.
+            page_deadline = now + (deadline - now) / (len(raster_pages) - offset)
+            ocr_pages += 1
+            try:
+                with _page_image(doc.load_page(index), dpi) as image:
+                    text, _ = read_page(
+                        image, psms=psms, languages=langs, heavy_preprocess=heavy_preprocess,
+                        deadline=page_deadline, adaptive=True,
+                    )
+            except (ImportError, OSError, RuntimeError, ValueError):
+                continue
+            if text:
+                parts[index] = (text[:max_chars], True)
+        ocr_elapsed = time.perf_counter() - ocr_started
+
+    ordered = [parts[index] for index in sorted(parts)]
+    method = "text"
+    if any(from_ocr for _, from_ocr in ordered):
+        method = "text+ocr" if any(not from_ocr for _, from_ocr in ordered) else "ocr"
+    meta = PdfExtractMeta(
+        method=method, extract_time_s=time.perf_counter() - started,
+        ocr_time_s=ocr_elapsed if ocr_pages else None, ocr_mode="adaptive",
+        pages=ocr_pages, dpi=dpi if ocr_pages else None,
+    )
+    return _join_pages(ordered, max_chars), meta
 
 
 def _extract_pdf_text_pdftotext(path: Path, *, max_chars: int) -> Optional[str]:
@@ -123,8 +239,8 @@ class OcrMeta:
 def _ocr_profile(mode: str) -> tuple[int, int, list[str], tuple[str, ...], bool]:
     """Return (dpi, max_pages, psms, langs, heavy_preprocess)."""
     m = (mode or "").lower()
-    if m == "fast":
-        return 220, 2, ["6"], ("ita+eng", "eng"), False
+    if m in {"fast", "adaptive"}:
+        return 220, 3 if m == "adaptive" else 2, ["6"], ("ita+eng", "eng"), False
     if m == "high":
         return 300, 4, ["3", "4", "6", "11"], ("ita+eng", "eng+ita", "eng"), True
     return 260, 3, ["6", "3"], ("ita+eng", "eng"), True
@@ -132,7 +248,7 @@ def _ocr_profile(mode: str) -> tuple[int, int, list[str], tuple[str, ...], bool]
 
 def _ocr_budget_s(mode: str) -> float:
     m = (mode or "").lower()
-    if m == "fast":
+    if m in {"fast", "adaptive"}:
         return 20.0
     if m == "high":
         return 120.0
@@ -143,99 +259,37 @@ def _extract_pdf_text_ocr(path: Path, *, max_chars: int, ocr_mode: str) -> tuple
     if not shutil.which("tesseract"):
         return None, None
     try:
-        import fitz  # PyMuPDF
-    except Exception:
-        return None, None
-    try:
-        from PIL import Image
-    except Exception:
-        return None, None
-    try:
-        import pytesseract
-    except Exception:
-        return None, None
+        import pymupdf
 
-    try:
-        doc = fitz.open(str(path))
+        doc = pymupdf.open(str(path))
     except Exception:
         return None, None
 
     dpi, max_pages, alt_psm, langs, heavy_preprocess = _ocr_profile(ocr_mode)
     t0 = time.perf_counter()
-    budget_s = _ocr_budget_s(ocr_mode)
+    deadline = t0 + _ocr_budget_s(ocr_mode)
     ocr_parts: list[str] = []
-    tesseract_config = "--oem 1 --psm 6 -c preserve_interword_spaces=1"
-
-    def score_text(text: str) -> float:
-        t = (text or "").strip()
-        if not t:
-            return 0.0
-        sample = t[:2000]
-        alnum = sum(ch.isalnum() for ch in sample)
-        letters = sum(ch.isalpha() for ch in sample)
-        spaces = sum(ch.isspace() for ch in sample)
-        weird = sum(ord(ch) < 9 or ord(ch) == 127 for ch in sample)
-        artifacts = len(re.findall(r"(?<=[A-Za-zÀ-ÖØ-öø-ÿ])_(?=[A-Za-zÀ-ÖØ-öø-ÿ])", sample))
-        return (alnum + letters * 0.5 + spaces * 0.1) - (weird * 5.0 + artifacts * 3.0)
-
-    def clean_ocr_artifacts(text: str) -> str:
-        return re.sub(r"(?<=[A-Za-zÀ-ÖØ-öø-ÿ])_(?=[A-Za-zÀ-ÖØ-öø-ÿ])", "", text or "")
-
-    for page_index in range(min(len(doc), max_pages)):
-        try:
-            page = doc.load_page(page_index)
-            pix = page.get_pixmap(dpi=dpi)
-            mode = "RGB" if pix.alpha == 0 else "RGBA"
-            img = Image.frombytes(mode, (pix.width, pix.height), pix.samples)
-        except Exception:
-            continue
-
-        variants: list[Image.Image] = []
-        variants.append(img)
-        try:
-            gray = img.convert("L")
-            variants.append(gray)
-            if heavy_preprocess:
-                from PIL import ImageOps
-
-                variants.append(ImageOps.autocontrast(gray))
-                variants.append(ImageOps.autocontrast(gray).point(lambda x: 255 if x > 180 else 0, mode="1"))
-        except Exception:
-            pass
-
-        best_text = ""
-        best_score = 0.0
-        for v in variants:
-            for psm in alt_psm:
-                if time.perf_counter() - t0 > budget_s:
-                    break
-                cfg = tesseract_config.replace("--psm 6", f"--psm {psm}")
-                for lang in langs:
-                    if time.perf_counter() - t0 > budget_s:
-                        break
-                    try:
-                        text = pytesseract.image_to_string(v, lang=lang, config=cfg, timeout=30)
-                    except Exception:
-                        continue
-                    text = clean_ocr_artifacts(text)
-                    s = score_text(text)
-                    if s > best_score:
-                        best_score = s
-                        best_text = text
-                if time.perf_counter() - t0 > budget_s:
-                    break
-            if time.perf_counter() - t0 > budget_s:
+    pages = 0
+    with doc:
+        for page_index in range(min(len(doc), max_pages)):
+            if time.perf_counter() >= deadline:
                 break
-
-        if best_text.strip():
-            ocr_parts.append(best_text.strip())
-        if sum(len(p) for p in ocr_parts) >= max_chars:
-            break
-        if time.perf_counter() - t0 > budget_s:
-            break
+            try:
+                with _page_image(doc.load_page(page_index), dpi) as image:
+                    text, _ = read_page(
+                        image, psms=alt_psm, languages=langs, heavy_preprocess=heavy_preprocess,
+                        deadline=deadline, adaptive=ocr_mode == "adaptive",
+                    )
+            except Exception:
+                continue
+            pages += 1
+            if text:
+                ocr_parts.append(text)
+            if sum(len(part) for part in ocr_parts) >= max_chars:
+                break
 
     joined = "\n\n".join(ocr_parts).strip()
     ocr_elapsed = time.perf_counter() - t0
-    meta = OcrMeta(ocr_time_s=ocr_elapsed, pages=min(len(doc), max_pages), dpi=dpi)
+    meta = OcrMeta(ocr_time_s=ocr_elapsed, pages=pages, dpi=dpi)
     return (joined[:max_chars] if joined else None), meta
 
