@@ -3,7 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Container, Horizontal
 from textual.screen import ModalScreen
@@ -12,7 +14,7 @@ from textual.widgets import Footer, Header, Input, OptionList, Static, TextArea
 from .archive_picker_screen import ArchivePickerResult, ArchivePickerScreen
 from .concurrency import clamp_limit
 from .model_selection import ROLE_CLASSIFY, ROLE_FACTS, ROLE_VISION, rank_models
-from .providers import configured_provider_specs
+from .providers import configured_provider_specs, split_model_id
 from .settings import OCR_MODES
 from .taxonomy import (
     get_default_taxonomy_for_language,
@@ -306,11 +308,30 @@ class SettingsScreen(ModalScreen[SettingsResult]):
         if highlighted is not None:
             ol.highlighted = highlighted
 
-    def _render_options(self) -> list[str]:
+    def _model_option(self, label: str, selection: str, options: tuple[str, ...]) -> Text:
+        if selection == "auto" and len(options) == 1:
+            return Text(f"{label}: auto")
+
+        model_id = options[1] if selection == "auto" else selection
+        prefix = "auto → " if selection == "auto" else ""
+        provider, _ = split_model_id(model_id)
+        try:
+            endpoint = urlsplit(self._providers.get(provider.name, ""))
+            host, port = endpoint.hostname, endpoint.port
+        except ValueError:
+            host, port = None, None
+        if not host:
+            return Text(f"{label}: {prefix}{model_id}")
+        if ":" in host:
+            host = f"[{host}]"
+        address = f"{host}:{port}" if port is not None else host
+        return Text(f"{label}: {prefix}{address} · {model_id}")
+
+    def _render_options(self) -> list[Text | str]:
         return [
-            f"Facts model: {self._facts_model}",
-            f"Classify model: {self._classify_model}",
-            f"Vision model: {self._vision_model}",
+            self._model_option("Facts model", self._facts_model, self._facts_options),
+            self._model_option("Classify model", self._classify_model, self._classify_options),
+            self._model_option("Vision model", self._vision_model, self._vision_options),
             f"Output language: {self._output_language}",
             f"Archive folder: {self._archive_root}",
             f"Filename separator: {self._filename_separator}",

@@ -80,6 +80,8 @@ You can change:
 You only configure the endpoints — amenity-ai discovers the available models by itself.
 
 Press `F2` in the TUI to open Settings. Configuration is stored in `~/.config/amenity-stuff/config.json`.
+Each model choice shows its server hostname and configured port. `auto` shows
+the top-ranked candidate for that role.
 
 ### Taxonomies
 
