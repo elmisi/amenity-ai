@@ -234,7 +234,7 @@ The `Status` column is icon-only (with color):
 - `✓` scanning / classifying / moving (running)
 - `✓` scanned (facts available, not yet classified)
 - `✓` classified (category/year/name proposed)
-- `✓` moved (archived)
+- `✓` moved (the row leaves the source list when the archive task finishes)
 - `✗` skipped / error
 
 ### Cache (MVP)

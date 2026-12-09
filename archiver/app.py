@@ -904,6 +904,7 @@ class ArchiverApp(App):
         self._render_notes()
 
         prev_status_by_path: dict[str, str] = {}
+        moved_paths: set[str] = set()
 
         def mark_moving(path_str: str, prev_status: str) -> None:
             idx = self._scan_index_by_path.get(path_str)
@@ -923,6 +924,8 @@ class ArchiverApp(App):
             idx = self._scan_index_by_path.get(path_str)
             if idx is None:
                 return
+            if updated.status == "moved":
+                moved_paths.add(path_str)
             self._scan_items[idx] = updated
             files.update_cell(path_str, "status", status_cell(updated.status))
             self._render_notes()
@@ -940,6 +943,12 @@ class ArchiverApp(App):
                     self._scan_items[idx] = updated
                     key = str(updated.path)
                     files.update_cell(key, "status", status_cell(updated.status))
+            if moved_paths:
+                cursor_row = files.cursor_row
+                removed_above = sum(self._scan_index_by_path[path] < cursor_row for path in moved_paths)
+                self._scan_items = [item for item in self._scan_items if str(item.path) not in moved_paths]
+                self._render_files(cursor_row=min(cursor_row - removed_above, len(self._scan_items) - 1))
+                self._update_details_from_cursor()
             self._archive_task.running = False
             self._render_notes()
 
@@ -1168,9 +1177,9 @@ class ArchiverApp(App):
         if self._compact_files:
             self._render_files()
 
-    def _render_files(self) -> None:
+    def _render_files(self, *, cursor_row: int | None = None) -> None:
         files = self.query_one("#files", FileTable)
-        prev_row = files.cursor_row
+        prev_row = files.cursor_row if cursor_row is None else cursor_row
         scroll_y = files.scroll_y
 
         rows, index_by_key = build_file_table_rows(self._scan_items, source_root=self.settings.source_root)

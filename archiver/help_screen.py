@@ -32,7 +32,7 @@ Archive
 m       Move the selected eligible file immediately
 M       Move all eligible files after confirmation
 Eligible statuses are classified, skipped, and error, including skipped
-unsupported files.
+unsupported files. Successfully moved files leave the list when the task finishes.
 
 Reclassify and retry
 u       Return the selected classified file to scanned, keeping its facts
