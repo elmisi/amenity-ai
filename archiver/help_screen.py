@@ -1,11 +1,54 @@
 from __future__ import annotations
 
-from importlib import metadata
-
 from textual.app import ComposeResult
 from textual.containers import Container, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Static
+
+
+HELP_TEXT = """\
+Workflow
+Scan extracts text, runs OCR where applicable, and uses the configured model to
+produce facts. Classify uses those facts and the taxonomy to propose a category,
+reference year, and filename. Review the proposal in the details panel before
+moving the file.
+
+The archive uses <category>/<year>, with unknown for a missing category and
+the configured undated folder for a missing year. Classified files use the
+proposed name when available. Skipped and error rows use their original names.
+Name collisions add a numeric suffix.
+
+File list and analysis
+Ctrl+R  Reload the source directory and reuse matching cached results
+Enter   Open the selected file with the system default application
+s       Force a new scan of the selected file, clearing its previous results
+S       Scan all pending files
+c       Classify the selected file if its status is scanned
+C       Classify all scanned files in batches
+x       Request cancellation of the current reload, scan, classification, or move
+
+Archive
+m       Move the selected eligible file immediately
+M       Move all eligible files after confirmation
+Eligible statuses are classified, skipped, and error, including skipped
+unsupported files.
+
+Reclassify and retry
+u       Return the selected classified file to scanned, keeping its facts
+U       Do the same for all classified files after confirmation
+r       Clear the selected file's cached results and return it to pending
+R       Clear the source cache and return all rows to pending after confirmation
+k       Requeue skipped or error rows whose file type has an extractor
+
+App controls
+F1      Open help
+F2      Configure providers, models, taxonomy, OCR, and the archive
+d       Open Doctor to check providers and model capabilities
+q or Ctrl+C   Quit from the main screen
+
+F2 lets you choose separate models for facts, classification, and vision.
+Supported providers include Ollama, vLLM, and other OpenAI-compatible servers.
+"""
 
 
 class HelpScreen(ModalScreen[None]):
@@ -23,64 +66,10 @@ class HelpScreen(ModalScreen[None]):
     ]
 
     def compose(self) -> ComposeResult:
-        try:
-            ver = metadata.version("amenity-ai")
-        except Exception:
-            ver = "dev"
-
         yield Header(show_clock=False)
         with Container(id="dialog"):
             with VerticalScroll(id="body"):
-                yield Static(
-                    "\n".join(
-                        [
-                            f"amenity-ai v{ver}",
-                            "Author: elmisi",
-                            "",
-                            "Terminal UI to organize files using a local LLM (via Ollama) with a 2-phase workflow:",
-                            "",
-                            "- extract high-signal facts (no classification yet),",
-                            "- batch classify + propose coherent file names (taxonomy-driven).",
-                            "",
-                            "Upcoming milestones include per-file approval and applying rename/move operations",
-                            "into an archive structured as {category}/{year}.",
-                            "",
-                            "Workflow:",
-                            "1) Reload: load files from the source folder.",
-                            "2) Scan: extract text/OCR + call the local LLM to produce structured facts and a rich summary.",
-                            "3) Classify: use scanned facts to assign category/year and propose a coherent filename.",
-                            "4) Archive: move classified (and skipped/error) files into the archive folder structure.",
-                            "5) Review: inspect per-file details in the bottom panel.",
-                            "",
-                            "Shortcuts:",
-                            "F1      Show this help screen",
-                            "F2      Open settings (models, language, taxonomy, archive folder)",
-                            "Ctrl+R  Reload directory and refresh the file list",
-                            "Enter   Open selected file with the system default application",
-                            "",
-                            "s       Scan the selected row (force re-scan)",
-                            "S       Scan all pending files",
-                            "x       Stop an ongoing scan/classify task",
-                            "",
-                        "c       Classify the selected scanned row (force re-classify)",
-                        "C       Classify all scanned files (per-file)",
-                        "",
-                        "u       Unclassify the selected row (keep scan results)",
-                        "U       Unclassify all classified files (keeps scan results)",
-                        "",
-                        "m       Move the selected eligible file to the archive",
-                        "M       Move all eligible files to the archive",
-                            "",
-                            "r       Reset the selected row back to pending (clears cached result)",
-                            "R       Reset all rows back to pending (clears cache)",
-                            "k       Requeue skipped and error rows as pending (keeps everything else)",
-                            "",
-                            "d       Doctor: check providers and models",
-                            "q       Quit",
-                        ]
-                    ),
-                    markup=False,
-                )
+                yield Static(HELP_TEXT, markup=False)
             yield Static("Enter / Esc / q to close", id="hint")
         yield Footer()
 

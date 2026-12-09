@@ -1,6 +1,7 @@
 # amenity-ai
 
-Terminal UI to organize files using a local LLM (via Ollama) with a 2-phase workflow:
+Terminal UI to organize files using models served by Ollama, vLLM, or another
+OpenAI-compatible endpoint. Analysis has two phases:
 1) extract high-signal facts (no classification yet),
 2) classify + propose coherent file names (taxonomy-driven).
 
@@ -202,17 +203,20 @@ See `EXTRACTORS.md` for details on how each format is handled and how to add new
 
 ### Keys
 - `ctrl+r` reload dir
-- `s` scan row (facts extraction, force)
-- `S` scan pending (facts extraction)
-- `c` classify row (requires `scanned`)
-- `C` classify scanned (`scanned` only, per-file)
-- `m` move selected eligible file to archive (`classified`, `skipped`, `error`)
-- `M` move all eligible files to archive
-- `x` stop current task (scan, classify, move)
+- `s` force a new scan of the selected file and clear its previous results
+- `S` scan pending files
+- `c` classify the selected file if its status is `scanned`
+- `C` classify all scanned files in batches
+- `m` immediately move the selected file if its status is `classified`, `skipped`, or `error`
+- `M` move all eligible files after confirmation, including skipped unsupported files
+- `x` request cancellation of the current reload, scan, classification, or move
 - `enter` open selected file (default app)
-- `u` unclassify selected row (keep scan results)
+- `u` return the selected classified file to `scanned`, keeping its facts
+- `U` do the same for all classified files after confirmation
 - `r` reset selected row (back to `pending`, invalidate cache)
 - `R` reset all + clear cache (confirmation)
+- `k` requeue skipped or error rows whose file type has an extractor
+- `F1` help
 - `F2` settings
 - `d` doctor (providers and models)
 - `q` or `ctrl+c` quit
