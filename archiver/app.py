@@ -53,7 +53,7 @@ from .item_mutations import (
     unclassify_item,
 )
 from .open_file import open_with_default_app
-from .ui_files_table import build_file_table_rows
+from .ui_files_table import FileTable, build_file_table_rows, file_cell
 from .cache_overlay import overlay_scan_items_with_cache
 
 
@@ -83,6 +83,7 @@ class ArchiverApp(App):
         Binding("f1", "help", "Help", show=True),
         Binding("f2", "settings", "Settings", show=True),
         Binding("d", "doctor", "Doctor", show=True),
+        Binding("f", "toggle_compact_files", "Toggle file width", show=True),
         Binding("ctrl+r", "scan", "Reload dir", show=False),
         Binding("S", "extract_pending", "Scan pending", show=False),
         Binding("C", "classify_batch", "Classify scanned", show=False),
@@ -107,6 +108,7 @@ class ArchiverApp(App):
         self._scan_task = TaskState()
         self._archive_task = TaskState()
         self._provider_line: str = ""
+        self._compact_files = False
         # Progress of the run in flight, not of the table: the table can hold
         # files finished in an earlier session.
         self._run_total = 0
@@ -126,13 +128,8 @@ class ArchiverApp(App):
             yield Static("Ready.", id="notes")
             yield Static("", id="banner")
 
-        files = DataTable(id="files")
-        files.add_column(" ", key="status", width=2)
-        files.add_column("Type", key="kind")
-        files.add_column("File", key="file")
-        files.add_column("Category", key="category")
-        files.add_column("Year", key="year")
-        files.cursor_type = "row"
+        files = FileTable(id="files", cursor_type="row")
+        files.add_file_columns()
         yield files
 
         with Container(id="details_box"):
@@ -408,6 +405,10 @@ class ArchiverApp(App):
         self.push_screen(HelpScreen(), wait_for_dismiss=False)
 
     def _on_settings_done(self, result: SettingsResult) -> None:
+        taxonomy_changed = (
+            result.taxonomies != self.settings.taxonomies
+            or result.output_language != self.settings.output_language
+        )
         endpoints_changed = (
             result.providers != self.settings.providers
             # 0 <-> n changes which providers exist at all, so re-discover.
@@ -429,6 +430,8 @@ class ArchiverApp(App):
         )
         self.query_one("#arc", Static).update(f"Archive: {self.settings.archive_root}")
         self._save_app_config()
+        if self._compact_files and taxonomy_changed:
+            self._render_files()
         self._render_notes()
         if endpoints_changed:
             self.run_worker(self._run_discovery())
@@ -1157,22 +1160,36 @@ class ArchiverApp(App):
         worker = self.run_worker(do_one, thread=True, exclusive=True)
         self._analysis_task.worker = worker
 
+    def action_toggle_compact_files(self) -> None:
+        self._compact_files = not self._compact_files
+        self._render_files()
+
+    def on_file_table_width_changed(self, _: FileTable.WidthChanged) -> None:
+        if self._compact_files:
+            self._render_files()
+
     def _render_files(self) -> None:
-        files = self.query_one("#files", DataTable)
+        files = self.query_one("#files", FileTable)
         prev_row = files.cursor_row
-        files.clear()
-        self._scan_index_by_path.clear()
+        scroll_y = files.scroll_y
 
         rows, index_by_key = build_file_table_rows(self._scan_items, source_root=self.settings.source_root)
-        self._scan_index_by_path.update(index_by_key)
+        categories = ()
+        if self._compact_files:
+            taxonomy, _ = parse_taxonomy_lines(self.settings.get_taxonomy_lines())
+            categories = taxonomy.allowed_names
+        files.clear(columns=True)
+        file_width = files.add_file_columns(compact=self._compact_files, rows=rows, categories=categories)
+        self._scan_index_by_path = index_by_key
         for row in rows:
-            files.add_row(row.status, row.kind, row.file, row.category, row.year, key=row.key)
+            files.add_row(row.status, row.kind, file_cell(row.file, file_width), row.category, row.year, key=row.key)
 
         if files.row_count:
             if prev_row < 0 or prev_row >= files.row_count:
                 files.move_cursor(row=0, column=0, scroll=False)
             else:
                 files.move_cursor(row=prev_row, column=0, scroll=False)
+                files.call_after_refresh(files.scroll_to, y=scroll_y, animate=False, immediate=True)
 
     def _update_details_from_cursor(self) -> None:
         table = self.query_one("#files", DataTable)

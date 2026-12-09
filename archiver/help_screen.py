@@ -21,6 +21,7 @@ Name collisions add a numeric suffix.
 File list and analysis
 Ctrl+R  Reload the source directory and reuse matching cached results
 Enter   Open the selected file with the system default application
+f       Toggle compact filenames to keep Category and Year visible
 s       Force a new scan of the selected file, clearing its previous results
 S       Scan all pending files
 c       Classify the selected file if its status is scanned

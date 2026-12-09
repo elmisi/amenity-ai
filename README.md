@@ -205,6 +205,7 @@ See `EXTRACTORS.md` for details on how each format is handled and how to add new
 
 ### Keys
 - `ctrl+r` reload dir
+- `f` toggle compact filenames, shortening long names in the middle to keep Category and Year visible
 - `s` force a new scan of the selected file and clear its previous results
 - `S` scan pending files
 - `c` classify the selected file if its status is `scanned`
